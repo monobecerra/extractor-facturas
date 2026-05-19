@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Extractor de Facturas</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+  
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  
+  body {
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #f5f5f0;
+    color: #1a1a1a;
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  .header {
+    background: #1a1a1a;
+    color: #fff;
+    padding: 20px 24px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .header-icon {
+    width: 42px; height: 42px;
+    background: #22c55e;
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 800; color: #000;
+  }
+  .header h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+  .header p { font-size: 12px; color: #888; margin-top: 2px; }
+
+  .container { max-width: 1100px; margin: 0 auto; padding: 20px 16px; }
+
+  /* Drop zone */
+  .dropzone {
+    border: 2.5px dashed #ccc;
+    border-radius: 12px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    background: #fff;
+    transition: all 0.2s;
+    margin-bottom: 20px;
+  }
+  .dropzone.over { border-color: #22c55e; background: #f0fdf4; }
+  .dropzone-icon { font-size: 40px; margin-bottom: 10px; }
+  .dropzone-text { font-size: 15px; font-weight: 600; color: #555; }
+  .dropzone-sub { font-size: 12px; color: #999; margin-top: 6px; }
+
+  /* File list */
+  .panel {
+    background: #fff;
+    border-radius: 10px;
+    border: 1px solid #e5e5e0;
+    overflow: hidden;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .panel-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid #e5e5e0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .panel-title {
+    font-size: 13px; font-weight: 700; color: #888;
+    text-transform: uppercase; letter-spacing: 0.8px;
+  }
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    border: none; padding: 8px 18px; border-radius: 6px;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+    font-family: inherit; letter-spacing: 0.3px;
+    transition: opacity 0.15s;
+  }
+  .btn:active { opacity: 0.7; }
+  .btn-green { background: #22c55e; color: #fff; }
+  .btn-green:disabled { background: #86efac; cursor: default; }
+  .btn-blue { background: #2563eb; color: #fff; }
+  .btn-gray { background: #f0f0ec; color: #666; border: 1px solid #ddd; }
+  .btn-red { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+
+  .file-row {
+    padding: 10px 16px;
+    border-bottom: 1px solid #f5f5f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .file-row:last-child { border-bottom: none; }
+  .file-name { font-size: 13px; color: #333; word-break: break-all; }
+  
+  .badge {
+    padding: 3px 10px; border-radius: 20px;
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+  .badge-pending { background: #f5f5f0; color: #999; }
+  .badge-processing { background: #fefce8; color: #a16207; }
+  .badge-done { background: #f0fdf4; color: #16a34a; }
+  .badge-error { background: #fef2f2; color: #dc2626; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    padding: 10px 12px; text-align: left; color: #888;
+    font-weight: 600; font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.6px; border-bottom: 2px solid #e5e5e0;
+    white-space: nowrap; background: #fafaf7;
+  }
+  td {
+    padding: 10px 12px; border-bottom: 1px solid #f0f0ec;
+    white-space: nowrap;
+  }
+  tr.clickable { cursor: pointer; transition: background 0.1s; }
+  tr.clickable:hover { background: #fafaf7; }
+  tr.expanded { background: #f5f5f0; }
+
+  .detail-row td { padding: 0; background: #fafaf7; }
+  .detail-box { padding: 12px 16px 16px 40px; }
+  .detail-title { font-size: 11px; color: #888; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px; }
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 80px 50px 1fr 100px 100px;
+    gap: 4px 10px; font-size: 12px;
+  }
+  .detail-grid-header { color: #999; font-weight: 600; font-size: 10px; text-transform: uppercase; padding-bottom: 4px; border-bottom: 1px solid #e5e5e0; }
+  .detail-meta { margin-top: 10px; font-size: 11px; color: #999; }
+  .detail-meta span { margin-right: 12px; }
+
+  .text-right { text-align: right; }
+  .text-green { color: #16a34a; }
+  .text-bold { font-weight: 700; }
+  .text-muted { color: #999; }
+
+  tfoot td { background: #fafaf7; font-weight: 700; border-top: 2px solid #e5e5e0; }
+
+  .empty {
+    text-align: center; padding: 50px 20px; color: #ccc;
+  }
+  .empty-icon { font-size: 50px; margin-bottom: 12px; }
+  .empty-text { font-size: 14px; color: #999; }
+  .empty-sub { font-size: 12px; color: #ccc; margin-top: 4px; }
+
+  .instructions {
+    background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 20px; font-size: 13px; color: #92400e;
+    line-height: 1.6;
+  }
+  .instructions strong { color: #78350f; }
+
+  @media (max-width: 600px) {
+    .container { padding: 12px 10px; }
+    .dropzone { padding: 30px 16px; }
+    .detail-grid { grid-template-columns: 1fr 1fr; }
+    th, td { padding: 8px 8px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-icon">F</div>
+  <div>
+    <h1>Extractor de Facturas</h1>
+    <p>Subí tus PDF y exportá a planilla</p>
+  </div>
+</div>
+
+<div class="container">
+  
+  <div class="instructions">
+    <strong>¿Cómo se usa?</strong><br>
+    1️⃣ Hacé click en el recuadro de abajo (o arrastrá archivos) para cargar los PDF de facturas<br>
+    2️⃣ Apretá <strong>"Procesar"</strong> para extraer los datos<br>
+    3️⃣ Revisá la tabla y apretá <strong>"Exportar CSV"</strong> para bajar la planilla y abrirla en Excel
+  </div>
+
+  <!-- Drop zone -->
+  <div class="dropzone" id="dropzone">
+    <div class="dropzone-icon">📄</div>
+    <div class="dropzone-text">Tocá acá para seleccionar PDF o arrastralos</div>
+    <div class="dropzone-sub">Solo archivos .pdf — podés cargar varios a la vez</div>
+    <input type="file" id="fileInput" accept=".pdf" multiple style="display:none">
+  </div>
+
+  <!-- File list -->
+  <div class="panel" id="filePanel" style="display:none">
+    <div class="panel-header">
+      <span class="panel-title" id="fileCount">Archivos (0)</span>
+      <div class="btn-group">
+        <button class="btn btn-green" id="btnProcess" onclick="processAll()">▶ Procesar</button>
+        <button class="btn btn-gray" onclick="clearAll()">Limpiar</button>
+      </div>
+    </div>
+    <div id="fileList"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="panel" id="resultPanel" style="display:none">
+    <div class="panel-header">
+      <span class="panel-title" id="resultCount">Facturas extraídas (0)</span>
+      <div class="btn-group">
+        <button class="btn btn-blue" onclick="exportCSV()">⬇ Exportar CSV</button>
+        <button class="btn btn-red" onclick="clearResults()">Borrar resultados</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>Nº Fact.</th>
+            <th>Proveedor</th>
+            <th>Cliente</th>
+            <th>Emisión</th>
+            <th>Venc.</th>
+            <th class="text-right">Neto</th>
+            <th class="text-right">IVA</th>
+            <th class="text-right">Total</th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+        <tfoot id="resultFoot"></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- Empty state -->
+  <div class="empty" id="emptyState">
+    <div class="empty-icon">📋</div>
+    <div class="empty-text">Subí facturas en PDF para empezar</div>
+    <div class="empty-sub">Los datos se extraen automáticamente</div>
+  </div>
+
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let files = [];
+let rows = [];
+let expandedRow = null;
+
+const $ = id => document.getElementById(id);
+const dropzone = $('dropzone');
+const fileInput = $('fileInput');
+
+// Events
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('over'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('over'));
+dropzone.addEventListener('drop', e => { e.preventDefault(); dropzone.classList.remove('over'); addFiles(e.dataTransfer.files); });
+fileInput.addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+
+function addFiles(newFiles) {
+  const pdfs = Array.from(newFiles).filter(f => f.type === 'application/pdf');
+  if (!pdfs.length) return alert('Solo se aceptan archivos PDF');
+  pdfs.forEach(f => files.push({ file: f, name: f.name, status: 'pending', error: null }));
+  renderFiles();
+}
+
+function renderFiles() {
+  const panel = $('filePanel');
+  const list = $('fileList');
+  if (files.length === 0) { panel.style.display = 'none'; $('emptyState').style.display = rows.length ? 'none' : ''; return; }
+  panel.style.display = '';
+  $('emptyState').style.display = 'none';
+  $('fileCount').textContent = `Archivos (${files.length})`;
+  
+  const pending = files.filter(f => f.status === 'pending').length;
+  const btn = $('btnProcess');
+  btn.textContent = pending ? `▶ Procesar (${pending})` : '✓ Todo procesado';
+  btn.disabled = !pending;
+
+  list.innerHTML = files.map((f, i) => `
+    <div class="file-row">
+      <span class="file-name">${f.name}</span>
+      <span class="badge badge-${f.status}">${
+        f.status === 'pending' ? 'En cola' :
+        f.status === 'processing' ? '⏳ Leyendo...' :
+        f.status === 'done' ? '✓ Listo' :
+        '✗ Error'
+      }</span>
+    </div>
+  `).join('');
+}
+
+async function extractTextFromPDF(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  let fullText = '';
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    const strings = content.items.map(item => item.str);
+    fullText += strings.join(' ') + '\n';
+  }
+  return fullText;
+}
+
+function parseInvoiceText(text, filename) {
+  const r = {};
+  r._archivo = filename;
+
+  // Número factura
+  const nFact = text.match(/N[ºo°]\s*(\d{4,})/i);
+  r.numero_factura = nFact ? nFact[1] : '';
+
+  // RUT proveedor
+  const rutProv = text.match(/R\.?U\.?T\.?\s*:?\s*(\d{1,3}(?:\.\d{3})*-[\dkK])/i);
+  r.rut_proveedor = rutProv ? rutProv[1] : '';
+
+  // Nombre proveedor - typically the first major company name after RUT or before FACTURA
+  const provMatch = text.match(/(?:RENTOKIL|SODEXO|ISS|ABB|ECOLAB|SECURITAS|ARAMARK|LINDE|PRAXAIR|AIR LIQUIDE)[A-ZÁÉÍÓÚÑa-záéíóúñ\s.,&-]*/i);
+  if (provMatch) {
+    r.nombre_proveedor = provMatch[0].trim().replace(/\s+/g, ' ');
+  } else {
+    // Fallback: grab text between RUT and AV/Sucursal
+    const provFallback = text.match(/(?:SERV[A-Z.]+)\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ\s.,&-]{3,50}?)(?=\s*AV|\s*DIR|\s*SUC)/i);
+    r.nombre_proveedor = provFallback ? provFallback[1].trim() : '';
+  }
+
+  // More robust provider name extraction
+  const provLine = text.match(/(RENTOKIL\s+INITIAL\s+CHILE\s+SPA|[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ\s]{5,40}(?:SPA|S\.?A\.?|LTDA|EIRL|SpA))/);
+  if (provLine) r.nombre_proveedor = provLine[1].replace(/\s+/g, ' ').trim();
+
+  // Cliente
+  const clientMatch = text.match(/Se[ñn]or(?:\(es\))?:?\s*([A-ZÁÉÍÓÚÑ][A-Za-záéíóúñÁÉÍÓÚÑ\s.,&-]{3,80}?)(?=\s*(?:Fecha|Direcci|$))/i);
+  r.nombre_cliente = clientMatch ? clientMatch[1].replace(/\s+/g, ' ').trim() : '';
+  
+  // If failed, try looser match
+  if (!r.nombre_cliente) {
+    const cl2 = text.match(/Se[ñn]or[^:]*:\s*(.+?)(?=Direcc|Fecha|Giro)/i);
+    r.nombre_cliente = cl2 ? cl2[1].replace(/\s+/g, ' ').trim() : '';
+  }
+
+  // RUT cliente
+  const rutCl = text.match(/RUT:?\s*(\d{1,3}(?:\.\d{3})*-[\dkK])\b(?!.*R\.U\.T)/i) 
+    || text.match(/(\d{7,8}-[\dkK])/);
+  r.rut_cliente = rutCl ? rutCl[1] : '';
+  // Avoid mixing provider and client RUT
+  if (r.rut_cliente === r.rut_proveedor) {
+    const allRuts = [...text.matchAll(/(\d{1,3}(?:\.\d{3})*-[\dkK])/g)].map(m => m[1]);
+    r.rut_cliente = allRuts.find(x => x !== r.rut_proveedor) || '';
+  }
+
+  // Fechas - handle "DD de Mes de YYYY" format
+  const meses = { enero:1, febrero:2, marzo:3, abril:4, mayo:5, junio:6, julio:7, agosto:8, septiembre:9, octubre:10, noviembre:11, diciembre:12 };
+  function parseDate(label) {
+    const re = new RegExp(label + '\\s*:?\\s*(\\d{1,2})\\s+de\\s+(\\w+)\\s+de\\s+(\\d{4})', 'i');
+    const m = text.match(re);
+    if (m) {
+      const mes = meses[m[2].toLowerCase()];
+      return mes ? `${m[1].padStart(2,'0')}/${String(mes).padStart(2,'0')}/${m[3]}` : '';
+    }
+    // Try ISO format
+    const re2 = new RegExp(label + '\\s*:?\\s*(\\d{4})-(\\d{2})-(\\d{2})', 'i');
+    const m2 = text.match(re2);
+    if (m2) return `${m2[3]}/${m2[2]}/${m2[1]}`;
+    return '';
+  }
+  r.fecha_emision = parseDate('Fecha\\s*Emis');
+  r.fecha_vencimiento = parseDate('Fecha\\s*Venc');
+
+  // Guía de despacho
+  const guia = text.match(/(?:Gu[ií]a\s+de\s+Despacho|GDE)[^0-9]*(\d{5,})/i);
+  r.guia_despacho = guia ? guia[1] : '';
+
+  // Montos - Chilean format: dots as thousands, commas possible for decimals
+  function parseMonto(label) {
+    const re = new RegExp(label + '\\s*:?\\s*\\$?\\s*([\\d.,]+)', 'i');
+    const m = text.match(re);
+    if (!m) return 0;
+    // Remove dots (thousands), replace comma with dot (decimals)
+    let val = m[1].replace(/\./g, '');
+    val = val.replace(',', '.');
+    return parseFloat(val) || 0;
+  }
+  r.monto_neto = parseMonto('MONTO\\s*NETO');
+  r.iva = parseMonto('19%\\s*I\\.?V\\.?A');
+  r.monto_total = parseMonto('MONTO\\s*TOTAL');
+
+  // Line items - extract from DETALLE area
+  r.lineas = [];
+  // Pattern: code (like 221S003) followed by quantity, description, unit price, total
+  const linePattern = /(\d{2,3}[A-Z]\d{2,3})\s+(\d+)\s+((?:SERVICIO|ARRIENDO|MANTENCI|INSTALACI|RETIRO|LIMPIEZA|CONTROL|FUMIGACI|DESINSECC?TACI|DESRATIZACI)[A-ZÁÉÍÓÚÑa-záéíóúñ\s.,/-]{3,80}?)\s+([\d.,]+)\s+([\d.,]+)\s*$/gmi;
+  let match;
+  while ((match = linePattern.exec(text)) !== null) {
+    let pu = match[4].replace(/\./g, '').replace(',', '.');
+    let tot = match[5].replace(/\./g, '').replace(',', '.');
+    r.lineas.push({
+      codigo: match[1],
+      cantidad: parseInt(match[2]),
+      descripcion: match[3].replace(/\s+/g, ' ').trim(),
+      precio_unitario: parseFloat(pu) || 0,
+      total_linea: parseFloat(tot) || 0
+    });
+  }
+
+  // Fallback: looser line item extraction
+  if (r.lineas.length === 0) {
+    const loosePattern = /(\d{2,3}[A-Z]\d{2,3})\s+(\d+)\s+(.+?)\s+([\d,.]+)\s+([\d,.]+)\s*$/gmi;
+    while ((match = loosePattern.exec(text)) !== null) {
+      // Skip header rows
+      if (/C[oó]digo|Cant\.|Descripci/i.test(match[3])) continue;
+      let pu = match[4].replace(/\./g, '').replace(',', '.');
+      let tot = match[5].replace(/\./g, '').replace(',', '.');
+      r.lineas.push({
+        codigo: match[1],
+        cantidad: parseInt(match[2]),
+        descripcion: match[3].replace(/\s+/g, ' ').trim(),
+        precio_unitario: parseFloat(pu) || 0,
+        total_linea: parseFloat(tot) || 0
+      });
+    }
+  }
+
+  return r;
+}
+
+async function processAll() {
+  const btn = $('btnProcess');
+  btn.disabled = true;
+  btn.textContent = '⏳ Procesando...';
+
+  for (let i = 0; i < files.length; i++) {
+    if (files[i].status !== 'pending') continue;
+    files[i].status = 'processing';
+    renderFiles();
+    try {
+      const text = await extractTextFromPDF(files[i].file);
+      const data = parseInvoiceText(text, files[i].name);
+      rows.push(data);
+      files[i].status = 'done';
+    } catch (e) {
+      files[i].status = 'error';
+      files[i].error = e.message;
+      console.error('Error processing', files[i].name, e);
+    }
+    renderFiles();
+  }
+  renderResults();
+}
+
+function fmt(n) {
+  if (n == null || isNaN(n)) return '-';
+  return '$' + Number(n).toLocaleString('es-CL');
+}
+
+function renderResults() {
+  const panel = $('resultPanel');
+  if (rows.length === 0) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  $('resultCount').textContent = `Facturas extraídas (${rows.length})`;
+
+  const body = $('resultBody');
+  body.innerHTML = rows.map((r, i) => {
+    let html = `
+      <tr class="clickable ${expandedRow === i ? 'expanded' : ''}" onclick="toggleRow(${i})">
+        <td>${expandedRow === i ? '▾' : '▸'}</td>
+        <td class="text-green text-bold">${r.numero_factura || '-'}</td>
+        <td>${r.nombre_proveedor || '-'}</td>
+        <td>${r.nombre_cliente || '-'}</td>
+        <td>${r.fecha_emision || '-'}</td>
+        <td>${r.fecha_vencimiento || '-'}</td>
+        <td class="text-right">${fmt(r.monto_neto)}</td>
+        <td class="text-right text-muted">${fmt(r.iva)}</td>
+        <td class="text-right text-bold">${fmt(r.monto_total)}</td>
+      </tr>`;
+    if (expandedRow === i) {
+      html += `<tr class="detail-row"><td colspan="9"><div class="detail-box">
+        <div class="detail-title">Detalle de líneas</div>`;
+      if (r.lineas && r.lineas.length) {
+        html += `<div class="detail-grid">
+          <span class="detail-grid-header">Código</span>
+          <span class="detail-grid-header">Cant.</span>
+          <span class="detail-grid-header">Descripción</span>
+          <span class="detail-grid-header text-right">P. Unit.</span>
+          <span class="detail-grid-header text-right">Total</span>`;
+        r.lineas.forEach(l => {
+          html += `<span>${l.codigo}</span><span>${l.cantidad}</span><span>${l.descripcion}</span>
+            <span class="text-right">${fmt(l.precio_unitario)}</span><span class="text-right">${fmt(l.total_linea)}</span>`;
+        });
+        html += `</div>`;
+      } else {
+        html += `<div style="color:#999;font-size:12px">No se detectaron líneas de detalle</div>`;
+      }
+      html += `<div class="detail-meta">
+        <span>RUT Prov: ${r.rut_proveedor}</span>
+        <span>RUT Cliente: ${r.rut_cliente}</span>
+        ${r.guia_despacho ? `<span>Guía: ${r.guia_despacho}</span>` : ''}
+        <span>Archivo: ${r._archivo}</span>
+      </div></div></td></tr>`;
+    }
+    return html;
+  }).join('');
+
+  const foot = $('resultFoot');
+  const totNeto = rows.reduce((s, r) => s + (Number(r.monto_neto) || 0), 0);
+  const totIva = rows.reduce((s, r) => s + (Number(r.iva) || 0), 0);
+  const totTotal = rows.reduce((s, r) => s + (Number(r.monto_total) || 0), 0);
+  foot.innerHTML = `<tr>
+    <td colspan="6" class="text-right" style="color:#888;font-size:12px;text-transform:uppercase;letter-spacing:0.8px">Totales</td>
+    <td class="text-right">${fmt(totNeto)}</td>
+    <td class="text-right text-muted">${fmt(totIva)}</td>
+    <td class="text-right text-bold">${fmt(totTotal)}</td>
+  </tr>`;
+}
+
+function toggleRow(i) {
+  expandedRow = expandedRow === i ? null : i;
+  renderResults();
+}
+
+function exportCSV() {
+  if (!rows.length) return;
+  const headers = ["Archivo","Nº Factura","RUT Proveedor","Proveedor","RUT Cliente","Cliente","Emisión","Vencimiento","Guía Despacho","Código","Cant.","Descripción","P. Unitario","Total Línea","Monto Neto","IVA","Monto Total"];
+  const csvRows = [headers.join(";")];
+  rows.forEach(r => {
+    if (r.lineas && r.lineas.length) {
+      r.lineas.forEach((l, idx) => {
+        csvRows.push([
+          `"${r._archivo}"`, r.numero_factura, r.rut_proveedor, `"${r.nombre_proveedor}"`,
+          r.rut_cliente, `"${r.nombre_cliente}"`, r.fecha_emision, r.fecha_vencimiento,
+          r.guia_despacho || '',
+          l.codigo, l.cantidad, `"${l.descripcion}"`, l.precio_unitario, l.total_linea,
+          idx === 0 ? r.monto_neto : '', idx === 0 ? r.iva : '', idx === 0 ? r.monto_total : ''
+        ].join(";"));
+      });
+    } else {
+      csvRows.push([
+        `"${r._archivo}"`, r.numero_factura, r.rut_proveedor, `"${r.nombre_proveedor}"`,
+        r.rut_cliente, `"${r.nombre_cliente}"`, r.fecha_emision, r.fecha_vencimiento,
+        r.guia_despacho || '', '','','','','',
+        r.monto_neto, r.iva, r.monto_total
+      ].join(";"));
+    }
+  });
+  const blob = new Blob(["\uFEFF" + csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `facturas_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function clearAll() {
+  files = [];
+  renderFiles();
+}
+function clearResults() {
+  rows = [];
+  expandedRow = null;
+  renderResults();
+  if (!files.length) $('emptyState').style.display = '';
+}
+</script>
+</body>
+</html>
